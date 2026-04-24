@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scanner Pro - Multi WhatsApp (com Nomes Personalizados)</title>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <style>
+        :root { --whatsapp: #25d366; --business: #075e54; --bg: #f0f2f5; --error: #e53e3e; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); margin: 0; padding: 15px; }
+        .container { max-width: 900px; margin: 0 auto; background: white; padding: 25px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        
+        /* Dropzone com feedback visual */
+        #drop-zone { border: 3px dashed #cbd5e0; padding: 40px; text-align: center; border-radius: 15px; cursor: pointer; background: #fff; transition: 0.2s; }
+        #drop-zone.drag-over { border-color: var(--whatsapp); background: #f0fff4; transform: scale(1.01); }
+        #drop-zone:hover:not(.drag-over) { border-color: var(--whatsapp); background: #f0fff4; }
+
+        /* Barra de Progresso Global */
+        .progress-wrapper { margin: 20px 0; display: none; }
+        .progress-info { display: flex; justify-content: space-between; margin-bottom: 5px; font-weight: bold; font-size: 14px; }
+        .progress-bg { background: #e2e8f0; height: 12px; border-radius: 10px; overflow: hidden; }
+        .progress-fill { background: linear-gradient(90deg, var(--whatsapp), var(--business)); width: 0%; height: 100%; transition: 0.3s; }
+
+        /* Botão cancelar */
+        .cancel-btn { background: #718096; margin-left: 10px; }
+        .cancel-btn:hover { background: #4a5568; }
+
+        /* Galeria de Imagens com Status aprimorado */
+        .image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 15px; margin: 20px 0; border: 1px solid #eee; padding: 15px; border-radius: 10px; min-height: 50px; background: #fafafa; }
+        .img-card { position: relative; border-radius: 10px; overflow: hidden; border: 2px solid transparent; background: #e2e8f0; height: 130px; transition: 0.1s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .img-card img { width: 100%; height: 100%; object-fit: cover; }
+        .img-card.pending { border-color: #f6ad55; }
+        .img-card.processing { border-color: #4299e1; animation: pulse 1.5s infinite; }
+        .img-card.done { border-color: var(--whatsapp); opacity: 0.85; }
+        .img-card.error { border-color: var(--error); background: #fff5f5; }
+        .img-overlay { position: absolute; bottom: 0; background: rgba(0,0,0,0.7); color: white; width: 100%; font-size: 12px; text-align: center; padding: 3px 0; font-weight: 500; display: flex; justify-content: center; align-items: center; gap: 5px; }
+        .img-stats { position: absolute; top: 5px; right: 5px; background: rgba(0,0,0,0.6); border-radius: 20px; padding: 2px 6px; font-size: 11px; color: white; font-weight: bold; }
+
+        /* Tabela e Filtros */
+        .controls { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 15px; padding: 15px; background: #f8fafc; border-radius: 10px; }
+        .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+        .name-config { display: flex; align-items: center; gap: 12px; background: white; padding: 5px 12px; border-radius: 30px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+        .name-config label { font-size: 13px; font-weight: 500; color: #2d3748; }
+        .name-config input { border: 1px solid #cbd5e0; border-radius: 20px; padding: 5px 10px; width: 90px; font-size: 13px; }
+        .name-config input[type="checkbox"] { width: 18px; height: 18px; margin: 0; cursor: pointer; }
+        button { border: none; padding: 8px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; color: white; transition: 0.2s; }
+        .btn-vcf { background: var(--business); }
+        .btn-csv { background: #4a5568; }
+        .btn-clear { background: #e53e3e; }
+        button:hover { filter: brightness(0.9); transform: scale(0.98); }
+        
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #edf2f7; }
+        .wa-btn { background: var(--whatsapp); color: white; text-decoration: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; display: inline-block; transition: 0.2s; }
+        .wa-btn:hover { filter: brightness(0.9); }
+        
+        @keyframes pulse { 0% { opacity: 0.7; } 50% { opacity: 1; } 100% { opacity: 0.7; } }
+        .badge { background: var(--business); border-radius: 12px; padding: 2px 8px; font-size: 12px; color: white; margin-left: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2 style="text-align: center; color: var(--business);">Extrator de Contatos Multi-Prints <span class="badge">v2.1</span></h2>
+    
+    <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+        <strong>📸 Arraste ou clique para adicionar prints</strong>
+        <p style="margin: 5px 0 0; font-size: 13px;">Formatos: PNG, JPG, JPEG (suporte a OCR em português)</p>
+        <input type="file" id="file-input" accept="image/*" multiple hidden>
+    </div>
+
+    <div class="progress-wrapper" id="progress-wrapper">
+        <div class="progress-info">
+            <span id="progress-label">Aguardando início...</span>
+            <span id="progress-percent">0%</span>
+        </div>
+        <div class="progress-bg">
+            <div class="progress-fill" id="progress-fill"></div>
+        </div>
+        <div style="text-align: right; margin-top: 8px;">
+            <button class="cancel-btn" id="cancel-processing-btn" style="padding: 5px 12px; font-size: 12px;">Cancelar</button>
+        </div>
+    </div>
+
+    <div class="image-grid" id="image-grid">
+        <!-- Cards dinâmicos -->
+    </div>
+
+    <div class="controls">
+        <div>
+            Contatos únicos: <strong id="total-count" style="font-size: 1.3em; color: var(--business);">0</strong>
+        </div>
+        <div class="btn-group">
+            <!-- Novas opções de nomeação para VCF -->
+            <div class="name-config">
+                <label>🔤 Prefixo:</label>
+                <input type="text" id="name-prefix" value="Lead" maxlength="30" style="width: 70px;">
+                <label>🔢 Numerar:</label>
+                <input type="checkbox" id="enable-numbering" checked>
+            </div>
+            <button class="btn-vcf" onclick="exportVCF()">📇 Salvar Agenda (.VCF)</button>
+            <button class="btn-csv" onclick="exportCSV()">📊 Excel (.CSV)</button>
+            <button class="btn-clear" onclick="clearAllData()">🗑️ Limpar Tudo</button>
+        </div>
+    </div>
+
+    <div style="max-height: 450px; overflow-y: auto; background: #fff; border-radius: 10px; border: 1px solid #eee;">
+        <table style="width: 100%;">
+            <thead style="position: sticky; top: 0; background: white; z-index: 1;">
+                <tr><th>Número (com DDD)</th><th>WhatsApp</th></tr>
+            </thead>
+            <tbody id="table-body"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    // -------------------- DOM Elements --------------------
+    const fileInput = document.getElementById('file-input');
+    const dropZone = document.getElementById('drop-zone');
+    const imageGrid = document.getElementById('image-grid');
+    const progressWrapper = document.getElementById('progress-wrapper');
+    const progressFill = document.getElementById('progress-fill');
+    const progressPercent = document.getElementById('progress-percent');
+    const progressLabel = document.getElementById('progress-label');
+    const totalDisplay = document.getElementById('total-count');
+    const tableBody = document.getElementById('table-body');
+    const cancelBtn = document.getElementById('cancel-processing-btn');
+
+    // -------------------- Global State --------------------
+    let db = JSON.parse(localStorage.getItem('wa_scanner_final')) || [];   // array de {val, date}
+    let processingCancelled = false;
+    let isProcessing = false;
+    let cancelSignal = { cancelled: false };
+
+    // Atualiza interface ao carregar
+    updateUI();
+
+    // -------------------- Helper: Validação de número brasileiro (DDD obrigatório) --------------------
+    function isValidBrazilianNumber(rawNumber) {
+        let num = rawNumber.replace(/\D/g, '');
+        if (num.length === 0) return false;
+        
+        if (!num.startsWith('55')) {
+            if (num.length >= 10) num = '55' + num;
+            else return false;
+        }
+        
+        if (num.length === 12) {
+            let ddd = num.substring(2, 4);
+            if (ddd >= 11 && ddd <= 99) return true;
+        } else if (num.length === 13) {
+            let ddd = num.substring(2, 4);
+            if (ddd >= 11 && ddd <= 99) return true;
+        } else if (num.length === 11 && !num.startsWith('55')) {
+            let ddd = num.substring(0, 2);
+            if (ddd >= 11 && ddd <= 99) return true;
+        }
+        return false;
+    }
+
+    function normalizeToInternational(number) {
+        let num = number.replace(/\D/g, '');
+        if (!num.startsWith('55')) {
+            if (num.length >= 10) num = '55' + num;
+            else return null;
+        }
+        if (num.length === 12 || num.length === 13) return num;
+        return null;
+    }
+
+    // -------------------- Extração e inserção no DB --------------------
+    function addUniqueNumber(number, dateStr = new Date().toLocaleDateString()) {
+        let normalized = normalizeToInternational(number);
+        if (!normalized || !isValidBrazilianNumber(normalized)) return false;
+        if (!db.some(c => c.val === normalized)) {
+            db.push({ val: normalized, date: dateStr });
+            return true;
+        }
+        return false;
+    }
+
+    // -------------------- OCR com tratamento de erro e progresso --------------------
+    async function processOCR(file, onProgress, signal) {
+        return new Promise((resolve, reject) => {
+            if (signal && signal.cancelled) {
+                reject(new Error('Cancelado pelo usuário'));
+                return;
+            }
+            
+            Tesseract.recognize(file, 'por', {
+                logger: m => {
+                    if (signal && signal.cancelled) {
+                        throw new Error('Cancelado');
+                    }
+                    if (m.status === 'recognizing text') onProgress(m.progress * 100);
+                }
+            }).then(({ data: { text } }) => {
+                if (signal && signal.cancelled) reject(new Error('Cancelado'));
+                else resolve(text);
+            }).catch(err => {
+                reject(err);
+            });
+        });
+    }
+
+    // -------------------- Processamento em fila com suporte a cancelamento --------------------
+    async function processImages(files) {
+        if (isProcessing) return;
+        isProcessing = true;
+        processingCancelled = false;
+        cancelSignal.cancelled = false;
+        
+        // Limpa grid anterior e revoga URLs
+        clearImageGrid();
+        
+        const tasks = files.map((file, idx) => {
+            const card = document.createElement('div');
+            card.className = 'img-card pending';
+            card.id = `card-${Date.now()}-${idx}`;
+            const img = document.createElement('img');
+            const blobUrl = URL.createObjectURL(file);
+            img.src = blobUrl;
+            const overlay = document.createElement('div');
+            overlay.className = 'img-overlay';
+            overlay.innerHTML = '⏳ Na fila';
+            const statsSpan = document.createElement('div');
+            statsSpan.className = 'img-stats';
+            statsSpan.textContent = '0 novos';
+            card.appendChild(img);
+            card.appendChild(overlay);
+            card.appendChild(statsSpan);
+            imageGrid.appendChild(card);
+            return { file, card, overlay, statsSpan, blobUrl, index: idx };
+        });
+        
+        progressWrapper.style.display = 'block';
+        const total = tasks.length;
+        
+        for (let i = 0; i < tasks.length; i++) {
+            if (cancelSignal.cancelled) {
+                progressLabel.innerText = '❌ Processamento cancelado.';
+                break;
+            }
+            
+            const task = tasks[i];
+            task.card.className = 'img-card processing';
+            task.overlay.innerHTML = '📡 Lendo... 0%';
+            let imgNewCount = 0;
+            
+            try {
+                const extractedText = await processOCR(task.file, (percent) => {
+                    if (!cancelSignal.cancelled) {
+                        task.overlay.innerHTML = `📡 Lendo... ${Math.round(percent)}%`;
+                        const globalP = ((i / total) + (percent / 100 / total)) * 100;
+                        progressFill.style.width = globalP + '%';
+                        progressPercent.innerText = Math.round(globalP) + '%';
+                        progressLabel.innerText = `Processando imagem ${i+1} de ${total}`;
+                    }
+                }, cancelSignal);
+                
+                const regex = /(?:\+?55\s?)?(?:\(?\d{2}\)?\s?)?9?\d{4}[-\s]?\d{4}/g;
+                const matches = extractedText.match(regex) || [];
+                const uniqueInThisImage = new Set();
+                
+                for (let raw of matches) {
+                    let cleaned = raw.replace(/\D/g, '');
+                    if (addUniqueNumber(cleaned)) {
+                        const norm = normalizeToInternational(cleaned);
+                        if (norm) uniqueInThisImage.add(norm);
+                    }
+                }
+                
+                imgNewCount = uniqueInThisImage.size;
+                task.statsSpan.textContent = `+${imgNewCount}`;
+                task.card.className = 'img-card done';
+                task.overlay.innerHTML = '✅ Concluído';
+                localStorage.setItem('wa_scanner_final', JSON.stringify(db));
+                updateUI();
+                
+            } catch (err) {
+                console.error('Erro no OCR:', err);
+                task.card.className = 'img-card error';
+                task.overlay.innerHTML = '❌ Erro na leitura';
+                task.statsSpan.textContent = 'falha';
+            }
+        }
+        
+        if (!cancelSignal.cancelled) {
+            progressLabel.innerText = '🎉 Extração finalizada!';
+            progressFill.style.width = '100%';
+            progressPercent.innerText = '100%';
+            setTimeout(() => {
+                if (progressWrapper) progressWrapper.style.display = 'none';
+            }, 2500);
+        } else {
+            progressLabel.innerText = '⛔ Processamento cancelado';
+            setTimeout(() => {
+                progressWrapper.style.display = 'none';
+            }, 1500);
+        }
+        
+        isProcessing = false;
+        tasks.forEach(t => URL.revokeObjectURL(t.blobUrl));
+    }
+    
+    // -------------------- Limpeza completa --------------------
+    function clearImageGrid() {
+        const imgs = document.querySelectorAll('#image-grid img');
+        imgs.forEach(img => {
+            if (img.src && img.src.startsWith('blob:')) {
+                URL.revokeObjectURL(img.src);
+            }
+        });
+        imageGrid.innerHTML = '';
+    }
+    
+    function clearAllData() {
+        if (confirm('⚠️ Isso apagará TODOS os contatos extraídos e limpará as imagens da tela. Deseja continuar?')) {
+            db = [];
+            localStorage.removeItem('wa_scanner_final');
+            updateUI();
+            clearImageGrid();
+            if (isProcessing) {
+                cancelSignal.cancelled = true;
+                processingCancelled = true;
+                progressLabel.innerText = 'Cancelando...';
+            } else {
+                progressWrapper.style.display = 'none';
+            }
+        }
+    }
+    
+    // -------------------- Atualizar tabela e contador --------------------
+    function updateUI() {
+        const sorted = [...db].reverse(); // mais recentes primeiro
+        tableBody.innerHTML = sorted.map(c => `
+            <tr>
+                <td><strong>${c.val}</strong><br><span style="font-size: 11px; color: #718096;">${c.date || ''}</span></td>
+                <td><a href="https://api.whatsapp.com/send?phone=${c.val}" target="_blank" class="wa-btn">💬 Abrir Chat</a></td>
+            </tr>
+        `).join('');
+        totalDisplay.innerText = db.length;
+    }
+    
+    // -------------------- Exportações - VCF com nome personalizado e numeração --------------------
+    function exportVCF() {
+        if (!db.length) { alert('Nenhum contato para exportar.'); return; }
+        
+        const prefix = document.getElementById('name-prefix').value.trim();
+        const enableNumbering = document.getElementById('enable-numbering').checked;
+        const finalPrefix = prefix === '' ? 'Contato' : prefix;
+        
+        // Ordena os contatos na mesma ordem da tabela (mais recentes primeiro) para a numeração ser intuitiva
+        const orderedContacts = [...db].reverse();
+        
+        let vcfLines = [];
+        orderedContacts.forEach((contact, idx) => {
+            let displayName;
+            if (enableNumbering) {
+                displayName = `${finalPrefix} ${idx + 1}`;
+            } else {
+                displayName = `${finalPrefix}`;
+            }
+            // Evita nomes duplicados quando numeração desligada -> adiciona sufixo com número? Não, mas é aceitável.
+            vcfLines.push(
+                `BEGIN:VCARD\nVERSION:3.0\nFN:${displayName}\nTEL;TYPE=CELL:${contact.val}\nEND:VCARD`
+            );
+        });
+        
+        const vcfContent = vcfLines.join('\n');
+        download(vcfContent, 'agenda_whatsapp.vcf', 'text/vcard');
+    }
+    
+    function exportCSV() {
+        if (!db.length) { alert('Nenhum contato para exportar.'); return; }
+        let csv = "Numero,Data_Inclusao\n" + db.map(c => `${c.val},${c.date || ''}`).join('\n');
+        download(csv, 'contatos_whatsapp.csv', 'text/csv;charset=utf-8;');
+    }
+    
+    function download(content, filename, type) {
+        const blob = new Blob([content], { type: type });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 100);
+    }
+    
+    // -------------------- Eventos de Drag & Drop --------------------
+    function handleDragOver(e) {
+        e.preventDefault();
+        dropZone.classList.add('drag-over');
+    }
+    function handleDragLeave(e) {
+        dropZone.classList.remove('drag-over');
+    }
+    function handleDrop(e) {
+        e.preventDefault();
+        dropZone.classList.remove('drag-over');
+        const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'));
+        if (files.length === 0) {
+            alert('Por favor, solte apenas imagens (PNG, JPG, JPEG).');
+            return;
+        }
+        if (isProcessing) {
+            if (confirm('Já existe um processamento em andamento. Deseja cancelar o atual e iniciar novo?')) {
+                cancelSignal.cancelled = true;
+                setTimeout(() => startNewProcess(files), 300);
+            }
+        } else {
+            startNewProcess(files);
+        }
+    }
+    
+    function startNewProcess(files) {
+        if (files && files.length) {
+            fileInput.files = files;
+            processImages(files);
+        }
+    }
+    
+    fileInput.onchange = async (e) => {
+        const files = Array.from(e.target.files);
+        if (files.length === 0) return;
+        if (isProcessing) {
+            if (confirm('Processamento em andamento. Cancelar e iniciar novo?')) {
+                cancelSignal.cancelled = true;
+                setTimeout(() => processImages(files), 300);
+            }
+        } else {
+            processImages(files);
+        }
+        fileInput.value = '';
+    };
+    
+    cancelBtn.addEventListener('click', () => {
+        if (isProcessing) {
+            cancelSignal.cancelled = true;
+            progressLabel.innerText = 'Cancelando processo...';
+        } else {
+            alert('Nenhum processamento ativo no momento.');
+        }
+    });
+    
+    dropZone.addEventListener('dragover', handleDragOver);
+    dropZone.addEventListener('dragleave', handleDragLeave);
+    dropZone.addEventListener('drop', handleDrop);
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => e.preventDefault());
+</script>
+</body>
+</html>
